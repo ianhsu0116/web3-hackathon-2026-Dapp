@@ -4,8 +4,6 @@ import { decodeContractError } from "../hooks/useContract";
 type TxStatus = "idle" | "pending" | "success" | "error";
 type DomainCheckStatus = "idle" | "checking" | "registered" | "unregistered" | "error";
 
-const PREDEFINED_SCOPES = ["READ", "CART", "PURCHASE", "WRITE", "DELETE"];
-
 function truncateAddress(addr: string) {
   return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
 }
@@ -17,6 +15,7 @@ type Props = {
   batchGrantPermissions: (agent: string, domain: string, scopes: string[]) => Promise<unknown>;
   isDomainRegistered: (domain: string) => Promise<boolean>;
   getScopesForDomain: (agent: string, domain: string) => Promise<string[]>;
+  getDomainPermissions: (domain: string) => Promise<string[]>;
 };
 
 export function GrantPermission({
@@ -26,6 +25,7 @@ export function GrantPermission({
   batchGrantPermissions,
   isDomainRegistered,
   getScopesForDomain,
+  getDomainPermissions,
 }: Props) {
   // Step 1 — Agent selection
   const [selectedAgent, setSelectedAgent] = useState("");
@@ -34,6 +34,7 @@ export function GrantPermission({
   const [domain, setDomain] = useState("");
   const [domainCheckStatus, setDomainCheckStatus] = useState<DomainCheckStatus>("idle");
   const [domainCheckError, setDomainCheckError] = useState<string | null>(null);
+  const [domainPermissions, setDomainPermissions] = useState<string[]>([]);
   const [alreadyGrantedScopes, setAlreadyGrantedScopes] = useState<string[]>([]);
 
   // Step 3 — Scope selection
@@ -47,6 +48,7 @@ export function GrantPermission({
   const resetDomainCheck = () => {
     setDomainCheckStatus("idle");
     setDomainCheckError(null);
+    setDomainPermissions([]);
     setAlreadyGrantedScopes([]);
     setSelectedScopes(new Set());
   };
@@ -65,6 +67,7 @@ export function GrantPermission({
     if (!selectedAgent || !domain.trim()) return;
     setDomainCheckStatus("checking");
     setDomainCheckError(null);
+    setDomainPermissions([]);
     setAlreadyGrantedScopes([]);
     setSelectedScopes(new Set());
 
@@ -79,6 +82,8 @@ export function GrantPermission({
         return;
       }
 
+      const perms = await getDomainPermissions(domain.trim());
+      setDomainPermissions(perms);
       setAlreadyGrantedScopes([...existingScopes]);
       setDomainCheckStatus("registered");
     } catch (err) {
@@ -130,7 +135,7 @@ export function GrantPermission({
 
   const canCheckDomain = !!selectedAgent && domain.trim().length > 0;
   const domainVerified = domainCheckStatus === "registered";
-  const availableScopes = PREDEFINED_SCOPES.filter((s) => !alreadyGrantedScopes.includes(s));
+  const availableScopes = domainPermissions.filter((s) => !alreadyGrantedScopes.includes(s));
   const canGrant = domainVerified && selectedScopes.size > 0 && txStatus !== "pending";
 
   return (
@@ -197,7 +202,7 @@ export function GrantPermission({
             <p className="text-sm text-green-700 dark:text-green-400 font-medium">Domain verified — registered in the protocol.</p>
             {alreadyGrantedScopes.length > 0 && (
               <div className="flex flex-wrap gap-1">
-                <span className="text-xs text-green-600 dark:text-green-500 mr-1">Already granted:</span>
+                <span className="text-xs text-green-600 dark:text-green-500 mr-1 self-center">Already granted:</span>
                 {alreadyGrantedScopes.map((s) => (
                   <span key={s} className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400">
                     {s}
@@ -210,7 +215,9 @@ export function GrantPermission({
 
         {domainCheckStatus === "unregistered" && (
           <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
-            <p className="text-sm text-red-700 dark:text-red-400 font-medium">Domain not registered.</p>
+            <p className="text-sm text-red-700 dark:text-red-400 font-medium">
+              Domain not registered. The website operator must register it first (Website Developer tab).
+            </p>
           </div>
         )}
 
@@ -229,40 +236,46 @@ export function GrantPermission({
             Select Scopes to Grant
           </label>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {PREDEFINED_SCOPES.map((scope) => {
-              const alreadyGranted = alreadyGrantedScopes.includes(scope);
-              const isSelected = selectedScopes.has(scope);
-              return (
-                <label
-                  key={scope}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer transition-colors select-none ${
-                    alreadyGranted
-                      ? "border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 opacity-50 cursor-not-allowed"
-                      : isSelected
-                      ? "border-indigo-400 dark:border-indigo-600 bg-indigo-50 dark:bg-indigo-900/30"
-                      : "border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-700 bg-white dark:bg-gray-900"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={alreadyGranted || isSelected}
-                    disabled={alreadyGranted}
-                    onChange={() => !alreadyGranted && toggleScope(scope)}
-                    className="accent-indigo-600"
-                  />
-                  <span className="text-sm font-mono font-medium text-gray-800 dark:text-gray-200">
-                    {scope}
-                  </span>
-                  {alreadyGranted && (
-                    <span className="text-xs text-gray-400 dark:text-gray-500 ml-auto">granted</span>
-                  )}
-                </label>
-              );
-            })}
-          </div>
+          {domainPermissions.length === 0 ? (
+            <p className="text-sm text-gray-400 dark:text-gray-500 italic">
+              This domain has no declared permissions on-chain.
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {domainPermissions.map((scope) => {
+                const alreadyGranted = alreadyGrantedScopes.includes(scope);
+                const isSelected = selectedScopes.has(scope);
+                return (
+                  <label
+                    key={scope}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer transition-colors select-none ${
+                      alreadyGranted
+                        ? "border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 opacity-50 cursor-not-allowed"
+                        : isSelected
+                        ? "border-indigo-400 dark:border-indigo-600 bg-indigo-50 dark:bg-indigo-900/30"
+                        : "border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-700 bg-white dark:bg-gray-900"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={alreadyGranted || isSelected}
+                      disabled={alreadyGranted}
+                      onChange={() => !alreadyGranted && toggleScope(scope)}
+                      className="accent-indigo-600"
+                    />
+                    <span className="text-sm font-mono font-medium text-gray-800 dark:text-gray-200">
+                      {scope}
+                    </span>
+                    {alreadyGranted && (
+                      <span className="text-xs text-gray-400 dark:text-gray-500 ml-auto">granted</span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+          )}
 
-          {availableScopes.length === 0 && (
+          {availableScopes.length === 0 && domainPermissions.length > 0 && (
             <p className="text-sm text-gray-500 dark:text-gray-400 italic">
               All available scopes have already been granted to this agent for this domain.
             </p>

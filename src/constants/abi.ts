@@ -119,7 +119,10 @@ export const AGENT_GATEWAY_ABI = [
     name: "registerDomain",
     type: "function",
     stateMutability: "nonpayable",
-    inputs: [{ name: "domain", type: "string" }],
+    inputs: [
+      { name: "domain", type: "string" },
+      { name: "permissions", type: "string[]" },
+    ],
     outputs: [],
   },
   {
@@ -128,6 +131,20 @@ export const AGENT_GATEWAY_ABI = [
     stateMutability: "view",
     inputs: [{ name: "domain", type: "string" }],
     outputs: [{ name: "", type: "bool" }],
+  },
+  {
+    name: "getDomainPermissions",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "domain", type: "string" }],
+    outputs: [{ name: "", type: "string[]" }],
+  },
+  {
+    name: "getRegisteredDomains",
+    type: "function",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "string[]" }],
   },
   {
     name: "domainOwner",
@@ -203,4 +220,5 @@ export const AGENT_GATEWAY_ABI = [
   { name: "RefundFailed", type: "error", inputs: [] },
   { name: "LimitExceeded", type: "error", inputs: [] },
   { name: "DomainAlreadyRegistered", type: "error", inputs: [] },
+  { name: "EmptyPermissionsArray", type: "error", inputs: [] },
 ] as const;

@@ -66,9 +66,14 @@ export function useWallet(): WalletState {
         await switchToFuji();
       }
 
-      // Re-instantiate after potential chain switch
+      // Re-instantiate after potential chain switch and verify the network
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const freshProv = new BrowserProvider(eth as any);
+      const verified = await checkNetwork(freshProv);
+      if (!verified) {
+        setError("Failed to switch to Fuji — please switch manually in your wallet.");
+        return;
+      }
       const sign = await freshProv.getSigner();
       const addr = await sign.getAddress();
 
@@ -97,7 +102,37 @@ export function useWallet(): WalletState {
         setSigner(null);
         setIsCorrectNetwork(false);
       } else {
-        setAccount(accs[0]);
+        // Rebuild provider and signer for the new account and revalidate network.
+        // Wrap in void because the event handler cannot be async.
+        void (async () => {
+          try {
+            const eth = (window as unknown as { ethereum?: unknown }).ethereum;
+            if (!eth) return;
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const prov = new BrowserProvider(eth as any);
+            const correct = await checkNetwork(prov);
+            if (!correct) {
+              setProvider(null);
+              setSigner(null);
+              setAccount(null);
+              setIsCorrectNetwork(false);
+              setError("Switched to an account on the wrong network. Please reconnect.");
+              return;
+            }
+            const sign = await prov.getSigner();
+            const addr = await sign.getAddress();
+            setProvider(prov);
+            setSigner(sign);
+            setAccount(addr);
+            setIsCorrectNetwork(true);
+            setError(null);
+          } catch {
+            setProvider(null);
+            setSigner(null);
+            setAccount(null);
+            setIsCorrectNetwork(false);
+          }
+        })();
       }
     };
 
@@ -113,7 +148,7 @@ export function useWallet(): WalletState {
       eth.removeListener("accountsChanged", handleAccountsChanged);
       eth.removeListener("chainChanged", handleChainChanged);
     };
-  }, []);
+  }, [checkNetwork]);
 
   return {
     account,

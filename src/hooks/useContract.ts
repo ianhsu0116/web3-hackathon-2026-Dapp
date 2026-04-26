@@ -15,6 +15,7 @@ const CUSTOM_ERRORS: Record<string, string> = {
   RefundFailed: "Deposit refund failed on-chain.",
   LimitExceeded: "On-chain limit exceeded (max 50 domains or 20 scopes per domain).",
   DomainAlreadyRegistered: "This domain is already registered in the protocol.",
+  EmptyPermissionsArray: "You must declare at least one permission scope for this domain.",
 };
 
 export function decodeContractError(err: unknown): string {
@@ -175,11 +176,28 @@ export function useContract({ signer, provider }: ContractHookArgs) {
     [readContract]
   );
 
-  const registerDomain = useCallback(
-    async (domain: string) => {
+  const getDomainPermissions = useCallback(
+    async (domain: string): Promise<string[]> => {
       if (!domain.trim()) throw new Error("Domain cannot be empty.");
+      const contract = readContract();
+      const result = await contract.getDomainPermissions(domain);
+      return [...(result as string[])];
+    },
+    [readContract]
+  );
+
+  const getRegisteredDomains = useCallback(async (): Promise<string[]> => {
+    const contract = readContract();
+    const result = await contract.getRegisteredDomains();
+    return [...(result as string[])];
+  }, [readContract]);
+
+  const registerDomain = useCallback(
+    async (domain: string, permissions: string[]) => {
+      if (!domain.trim()) throw new Error("Domain cannot be empty.");
+      if (permissions.length === 0) throw new Error("You must declare at least one permission scope for this domain.");
       const contract = writeContract();
-      const tx = await contract.registerDomain(domain);
+      const tx = await contract.registerDomain(domain, permissions);
       return tx.wait();
     },
     [writeContract]
@@ -197,6 +215,8 @@ export function useContract({ signer, provider }: ContractHookArgs) {
     getAgentDeposit,
     getAgentsForOwner,
     isDomainRegistered,
+    getDomainPermissions,
+    getRegisteredDomains,
     registerDomain,
   };
 }
